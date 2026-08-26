@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="gg-tetris logo" width="220">
+</p>
+
 # gg-tetris
 
 Terminal Tetris dengan **dua mode** — YOU atau BOT — menu berwarna, tiga tingkat kesulitan, profil pemain, dan seamless takeover. Python stdlib only, tanpa dependensi. Windows-first (ANSI truecolor), jalan juga di macOS/Linux.
