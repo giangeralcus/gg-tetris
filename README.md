@@ -6,7 +6,7 @@
 
 Game Tetris kecil dengan **dua mode** — KAMU atau BOT. Bisa dimainkan lewat terminal, browser, atau dipasang di HP sebagai PWA. Versi terminal tetap Python stdlib only, tanpa dependensi. Windows-first (ANSI truecolor), jalan juga di macOS/Linux.
 
-Author: **Gian** · [github.com/giangeralcus/gg-tetris](https://github.com/giangeralcus/gg-tetris)
+Author: **Gian** · [GitHub](https://github.com/giangeralcus) · [Instagram @giangeralcus](https://www.instagram.com/giangeralcus/)
 
 Ini proyek sampingan yang saya buat buat seru-seruan. Di waktu luang saya memang suka bikin game kecil, mencoba ide baru, dan belajar dari prosesnya.
 
