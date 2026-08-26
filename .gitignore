@@ -5,3 +5,6 @@ highscores.json
 highscores.json.tmp
 players.json
 players.json.tmp
+web/node_modules/
+web/dist/
+web/coverage/

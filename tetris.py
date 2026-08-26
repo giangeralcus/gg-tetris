@@ -122,6 +122,7 @@ COLS = 10
 LOCK_DELAY = 0.5          # seconds a grounded piece may slide before locking
 MAX_LOCK_RESETS = 15      # lock-delay resets per piece (anti-stall cap)
 PIECES_PER_LEVEL = 10     # level up every 10 cleared lines
+EASY_BASE_SCORE = 5_000   # first-run comfort zone before adaptive ramp
 
 _BASE_SHAPES = {
     "I": ("....",
@@ -337,6 +338,16 @@ def fall_interval(level: int) -> float:
     return max(0.02, (0.8 - (n - 1) * 0.007) ** (n - 1))
 
 
+def adaptive_easy_level(score: int, record_score: int) -> int:
+    """Keep EASY gentle through the old record, then ramp above it."""
+    safe_score = max(0, int(score))
+    target = max(EASY_BASE_SCORE, int(record_score))
+    if safe_score <= target:
+        return min(3, 1 + int((safe_score / target) * 3))
+    step = max(1_000, min(5_000, target // 5))
+    return min(20, 4 + (safe_score - target) // step)
+
+
 # ---------------------------------------------------------------------------
 # Color system (ANSI truecolor)
 # ---------------------------------------------------------------------------
@@ -351,6 +362,26 @@ def _sgr(rgb: tuple[int, int, int], scale: float = 1.0, bold: bool = False) -> s
     return f"{prefix}38;2;{r};{g};{b}m"
 
 
+def _scale_rgb(rgb: tuple[int, int, int], scale: float) -> tuple[int, int, int]:
+    return tuple(max(0, min(255, round(c * scale))) for c in rgb)
+
+
+def _mix_rgb(rgb: tuple[int, int, int], target: tuple[int, int, int],
+             amount: float) -> tuple[int, int, int]:
+    amount = max(0.0, min(1.0, amount))
+    return tuple(round(c + (t - c) * amount) for c, t in zip(rgb, target))
+
+
+def _outlined_cell(fill: tuple[int, int, int], outline: tuple[int, int, int],
+                   bold: bool = False) -> str:
+    """Render one 2-column cell with a solid fill and visible side outline."""
+    weight = 1 if bold else 0
+    return (
+        f"\x1b[{weight};38;2;{outline[0]};{outline[1]};{outline[2]};"
+        f"48;2;{fill[0]};{fill[1]};{fill[2]}m\u258c\u2590\x1b[0m"
+    )
+
+
 _KIND_HEX = {
     "I": "00E5FF",  # cyan
     "O": "FFD500",  # yellow
@@ -361,15 +392,15 @@ _KIND_HEX = {
     "L": "FF9A1F",  # orange
 }
 
-# Precomputed cell renders per kind: active (bold, full brightness),
-# locked (slightly darker so the stack reads as settled), ghost (faint).
+# Precomputed cell renders per kind. Filled cells use a contrasting side
+# outline so neighboring blocks remain easy to distinguish in a solid stack.
 _STYLE: dict[str, dict[str, str]] = {}
 for _k, _hexv in _KIND_HEX.items():
     _rgbv = _rgb(_hexv)
     _STYLE[_k] = {
-        "active": _sgr(_rgbv, 1.0, bold=True) + "\u2588\u2588\x1b[0m",
-        "locked": _sgr(_rgbv, 0.78) + "\u2588\u2588\x1b[0m",
-        "ghost": _sgr(_rgbv, 0.40) + "\u2592\u2592\x1b[0m",
+        "active": _outlined_cell(_rgbv, _mix_rgb(_rgbv, (255, 255, 255), 0.58), bold=True),
+        "locked": _outlined_cell(_scale_rgb(_rgbv, 0.72), _scale_rgb(_rgbv, 0.32)),
+        "ghost": _sgr(_rgbv, 0.52) + "\u258f\u2595\x1b[0m",
     }
 
 C_BORDER = _sgr((72, 82, 100))
@@ -479,6 +510,13 @@ class Game:
         self.record_scores = record_scores
         self.top_scores = load_scores()
         self.best = max((e.get("score", 0) for e in self.top_scores), default=0)
+        self.easy_record = max(
+            (e.get("score", 0) for e in self.top_scores
+             if e.get("name") == self.player
+             and e.get("mode") == "YOU"
+             and e.get("difficulty") == "EASY"),
+            default=0,
+        )
         self.recorded = False
         self.reset()
 
@@ -490,6 +528,7 @@ class Game:
         self.score = 0
         self.lines = 0
         self.level = self.start_level
+        self.record_target = max(EASY_BASE_SCORE, self.easy_record)
         self.over = False
         self.paused = False
         self.fall_acc = 0.0
@@ -527,8 +566,11 @@ class Game:
         self.over = True
         if self.record_scores and not self.recorded:
             self.recorded = True
-            self.top_scores = save_score(self._score_entry())
+            entry = self._score_entry()
+            self.top_scores = save_score(entry)
             self.best = max(self.best, self.score)
+            if entry["difficulty"] == "EASY" and entry["mode"] == "YOU":
+                self.easy_record = max(self.easy_record, self.score)
 
     def _score_entry(self) -> dict:
         """Highscore row for this run (name/mode/difficulty included)."""
@@ -601,6 +643,7 @@ class Game:
             p.y += 1
             dist += 1
         self.score += dist * 2
+        self._update_level()
         self._lock()
         return dist
 
@@ -612,6 +655,8 @@ class Game:
             return False
         p.y += 1
         self.score += reward
+        if reward:
+            self._update_level()
         self.grounded = False
         self.lock_timer = 0.0
         return True
@@ -630,6 +675,12 @@ class Game:
             self.lock_timer = 0.0
 
     # -- gravity / locking ---------------------------------------------------
+
+    def _update_level(self) -> None:
+        if self.difficulty == "EASY":
+            self.level = adaptive_easy_level(self.score, self.record_target)
+        else:
+            self.level = max(self.start_level, self.lines // PIECES_PER_LEVEL + 1)
 
     def tick(self, dt: float) -> None:
         if self.over or self.paused or self.current is None or self.bot_on:
@@ -663,7 +714,7 @@ class Game:
         if n:
             self.score += LINE_SCORES[n] * self.level
             self.lines += n
-            self.level = max(self.start_level, self.lines // PIECES_PER_LEVEL + 1)
+            self._update_level()
             self.last_clear = CLEAR_NAMES[n]
         else:
             self.last_clear = ""
@@ -844,6 +895,8 @@ def _panel_line(g: Game, i: int) -> str:
         return stat("BEST", f"{g.best:>12,}")
     if i == 16:
         return stat("DIFF", f"{g.difficulty:>12}")
+    if i == 17 and g.difficulty == "EASY":
+        return stat("BATAS", f"{int(g.record_target):>12,}")
     return ""
 
 
@@ -915,10 +968,16 @@ def render_frame(game: Game) -> str:
 
 
 def enable_ansi() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (AttributeError, OSError):
+            pass
     if os.name == "nt":
         import ctypes
 
         kernel32 = ctypes.windll.kernel32
+        kernel32.SetConsoleOutputCP(65001)
         handle = kernel32.GetStdHandle(-11)
         mode = ctypes.c_uint32()
         if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
@@ -1049,6 +1108,19 @@ def extra_checks(check) -> None:
     g = Game(seed=1, bot=True, record_scores=False, difficulty="HARD")
     check("difficulty: HARD starts level 8", g.level == 8 and g.start_level == 8)
     check("difficulty: gravity curve scales", fall_interval(8) < fall_interval(1))
+    check("easy: first run starts gentle", adaptive_easy_level(0, 0) == 1)
+    check("easy: old record stays in levels 1-3",
+          adaptive_easy_level(5_000, 0) == 3 and adaptive_easy_level(20_000, 20_000) == 3)
+    check("easy: passing the old record starts level 4",
+          adaptive_easy_level(20_001, 20_000) == 4)
+    check("easy: score above record keeps ramping",
+          adaptive_easy_level(25_000, 20_000) > 4)
+    ge = Game(seed=1, record_scores=False, difficulty="EASY", player="tester")
+    ge.record_target = 12_345
+    ge.score = ge.record_target + 1
+    ge._update_level()
+    check("easy: game wiring uses the frozen record target", ge.level == 4)
+    check("ui: EASY panel shows its score target", "BATAS" in _panel_line(ge, 17))
     check("menu: PLAYER item exists", any(it[0] == "PLAYER" for it in MAIN_MENU))
     check("player: sanitizer strips junk", sanitize_player_name("  gi an-99!@ ") == "GI AN-99")
     check("player: empty becomes PLAYER", sanitize_player_name("!!!") == "PLAYER")
@@ -1060,6 +1132,16 @@ def extra_checks(check) -> None:
     check("ui: name entry echoes buffer", "ABC" in render_name_entry("ABC"))
     check("ui: menu shows current player", "sekarang: GIAN" in render_menu("main", 0, "GIAN"))
     check("ui: panel shows player row", "PLAYER" in _panel_line(gp, 10))
+    rendered_cells = [paint_cell(kind, state) for kind in _KIND_HEX
+                      for state in ("active", "locked", "ghost")]
+    check("ui: every block stays exactly two columns",
+          all(_visible_len(cell) == 2 for cell in rendered_cells))
+    check("ui: filled blocks include a contrasting outline",
+          all("48;2" in paint_cell(kind, state) and "\u258c\u2590" in paint_cell(kind, state)
+              for kind in _KIND_HEX for state in ("active", "locked")))
+    check("ui: ghost blocks stay hollow",
+          all("48;2" not in paint_cell(kind, "ghost") and
+              "\u258f\u2595" in paint_cell(kind, "ghost") for kind in _KIND_HEX))
 
 
 def selftest() -> int:
