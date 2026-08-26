@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+highscores.json
+highscores.json.tmp
+players.json
+players.json.tmp
