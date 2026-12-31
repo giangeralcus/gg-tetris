@@ -8,7 +8,7 @@ Game Tetris kecil dengan **dua mode** — KAMU atau BOT. Bisa dimainkan lewat te
 
 Author: **Gian** · [GitHub](https://github.com/giangeralcus) · [Instagram @giangeralcus](https://www.instagram.com/giangeralcus/)
 
-Ini proyek sampingan yang saya buat buat seru-seruan. Di waktu luang saya memang suka bikin game kecil, mencoba ide baru, dan belajar dari prosesnya.
+Ini proyek sampingan yang saya buat buat seru-seruan. Di waktu luang saya memang suka bikin game kecil, mencoba ide baru, dan belajar dari prosesnya. Game ini cuma berisi dasar-dasarnya yang simpel saja — selebihnya silakan fork dan lanjutkan pengembangannya sesuka kalian.
 
 ## Menu
 
