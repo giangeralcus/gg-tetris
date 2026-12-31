@@ -24,7 +24,7 @@ Keys (in game):
     R                   restart      Q      back to menu
     Ctrl+C              quit
 
-Author: Gian
+Author: Gian Geralcus
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ import sys
 import time
 from pathlib import Path
 
-AUTHOR = "Gian"
+AUTHOR = "Gian Geralcus"
 
 GITHUB_URL = "https://github.com/giangeralcus/gg-tetris"
 HS_FILE = Path(__file__).with_name("highscores.json")
