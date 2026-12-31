@@ -24,7 +24,7 @@ export function MobileStats({ state }: { state: GameState }) {
 export function StatsRail({ state }: { state: GameState }) {
   return (
     <aside className="stats-rail" aria-label="Detail game">
-      <Stat label="PEMAIN" value="GIAN" tone="#00c8ff" />
+      <Stat label="PEMAIN" value="PLAYER" tone="#00c8ff" />
       <Stat label="SKOR" value={state.score.toLocaleString("id-ID")} tone="#149bff" />
       <Stat label="BARIS" value={String(state.lines)} tone="#a943ff" />
       <Stat label="LEVEL" value={String(state.level)} tone="#ff3ca6" />

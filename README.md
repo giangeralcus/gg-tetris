@@ -145,4 +145,8 @@ Bobot: `-0.510066 / +0.760666 / -0.35663 / -0.184483`. Placement dieksekusi lewa
 
 ## Verifikasi
 
-`python tetris.py --selftest` menjalankan **43 assertions** (bag, collision, line clear, scoring via lock path asli, adaptive EASY, hard drop, hold, wall kick, takeover mode, outline block, roundtrip highscore tahan-korupsi, roundtrip profil pemain + toleransi file korup, sanitasi nama, wiring UI player, navigasi menu, wiring difficulty) lalu benchmark **10 game headless**: rilis ini mencatat rata-rata **410 lines** (min 138, skor hingga 1.34 juta) sebelum melaporkan `ALL TESTS PASSED`.
+`python tetris.py --selftest` menjalankan **46 assertions** (bag, collision, line clear, scoring via lock path asli, adaptive EASY, hard drop, hold, wall kick, takeover mode, outline block, roundtrip highscore tahan-korupsi, roundtrip profil pemain + reload saat startup + toleransi file korup, sanitasi nama, wiring UI player, navigasi menu, wiring difficulty + CLI flag) lalu benchmark **10 game headless**: rilis ini mencatat rata-rata **410 lines** (min 138, skor hingga 1.34 juta) sebelum melaporkan `ALL TESTS PASSED`.
+
+## License
+
+[MIT](LICENSE) © 2026 Gian.

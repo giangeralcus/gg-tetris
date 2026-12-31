@@ -5,21 +5,24 @@ Standard library only. Windows-first (enables ANSI truecolor, reads keys
 via msvcrt) with a POSIX fallback.
 
 Usage:
-    python tetris.py             # mode 1: YOU play (manual)
-    python tetris.py --bot       # mode 2: bot plays on launch
-    python tetris.py --seed 42   # deterministic piece sequence
-    python tetris.py --selftest  # logic tests + bot benchmark, then exit
+    python tetris.py                    # interactive main menu
+    python tetris.py --bot              # launch straight in BOT mode (MEDIUM)
+    python tetris.py --difficulty HARD  # launch straight on EASY/MEDIUM/HARD
+    python tetris.py --seed 42          # deterministic piece sequence
+    python tetris.py --player GIAN      # set and persist active player
+    python tetris.py --selftest         # logic tests + bot benchmark, then exit
 
 Switching modes mid-game:
     B                  toggle between YOU <-> BOT at any moment
     <any move key>     while the bot plays, instantly takes over (switches
                        to manual and applies your move)
 
-Keys (manual):
+Keys (in game):
     Left/Right or A/D   move         Up/W   rotate CW
     Down/S              soft drop    Space  hard drop
     C                   hold         P      pause
-    R                   restart      Q/Ctrl+C   quit
+    R                   restart      Q      back to menu
+    Ctrl+C              quit
 
 Author: Gian
 """
@@ -90,8 +93,14 @@ def load_players(path: Path | None = None) -> dict:
             return {"current": "", "players": []}
         current = data.get("current")
         players = data.get("players")
+        if not isinstance(players, list):
+            players = []
         return {
-            "current": current if isinstance(current, str) else "",
+            "current": (
+                sanitize_player_name(current)
+                if isinstance(current, str) and current.strip()
+                else ""
+            ),
             "players": [n for n in players if isinstance(n, str)],
         }
     except (OSError, ValueError):
@@ -110,6 +119,13 @@ def save_current_player(name: str, path: Path | None = None) -> dict:
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     os.replace(tmp, p)
     return data
+
+
+def resolve_initial_player(cli_player: str = "", path: Path | None = None) -> str:
+    """Save --player if provided; otherwise load persisted current player ('' if unset)."""
+    if cli_player.strip():
+        return save_current_player(cli_player, path)["current"]
+    return load_players(path)["current"]
 
 # ---------------------------------------------------------------------------
 # Constants and piece definitions
@@ -1041,6 +1057,8 @@ except ImportError:  # POSIX fallback
                 actions.append("esc")
         elif ch in ("\r", "\n"):
             actions.append("enter")
+        elif ch == "\x03":
+            actions.append("quit")
         elif ch == " ":
             actions.append("drop")
         elif ch.lower() in "wasdbprqc":
@@ -1240,15 +1258,25 @@ def selftest() -> int:
     # 9b. Player profile persistence: roundtrip + corrupt-file tolerance.
     with tempfile.TemporaryDirectory() as td:
         pl_path = Path(td) / "players.json"
+        check("player: unset before first save", resolve_initial_player("", pl_path) == "")
         save_current_player("gi an-99!@", pl_path)
         save_current_player("ace", pl_path)
         data = load_players(pl_path)
         check("player: roundtrip sanitized", "GI AN-99" in data["players"])
-        check("player: current is most recent", data["current"] == "ACE")
+        check("player: current is most recent",
+              data["current"] == "ACE" and resolve_initial_player("", pl_path) == "ACE")
         check("player: dedupe keeps one entry", data["players"].count("ACE") == 1)
+        pl_path.write_text('{"current": "gian", "players": null}', encoding="utf-8")
+        check("player: null players list tolerated",
+              load_players(pl_path) == {"current": "GIAN", "players": []})
         pl_path.write_text("{corrupt json", encoding="utf-8")
         check("player: corrupt file tolerated",
               load_players(pl_path) == {"current": "", "players": []})
+
+    ap = build_parser()
+    check("cli: --difficulty launches straight when explicitly passed",
+          ap.parse_args([]).difficulty is None
+          and ap.parse_args(["--difficulty", "HARD"]).difficulty == "HARD")
 
     # 10. Bot benchmark: headless games must clear a respectable number of lines.
     t0 = time.perf_counter()
@@ -1280,7 +1308,7 @@ def selftest() -> int:
 # ---------------------------------------------------------------------------
 
 
-def run(seed: int | None, start_bot: bool, start_difficulty: str = "MEDIUM",
+def run(seed: int | None, start_bot: bool, start_difficulty: str | None = None,
         player: str = "") -> None:
     enable_ansi()
     old_termios = None
@@ -1294,12 +1322,12 @@ def run(seed: int | None, start_bot: bool, start_difficulty: str = "MEDIUM",
 
     cfg_bot = start_bot
     cfg_seed = seed
-    cfg_diff = start_difficulty
-    starts_in_game = start_bot or seed is not None
+    cfg_diff = start_difficulty if start_difficulty in DIFFICULTIES else "MEDIUM"
+    starts_in_game = start_bot or seed is not None or start_difficulty is not None
     screen = "game" if starts_in_game else "menu"
     page = "main"
     sel = 0
-    cur_player = sanitize_player_name(player)
+    cur_player = sanitize_player_name(player) if player.strip() else ""
     name_buf = ""
     pending = ""  # "" = only update player; "diff" = continue to difficulty page
     game: Game | None = None
@@ -1428,18 +1456,22 @@ def run(seed: int | None, start_bot: bool, start_difficulty: str = "MEDIUM",
         sys.stdout.flush()
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="gg-tetris v2: terminal Tetris, YOU vs BOT, 3 difficulties")
     ap.add_argument("--bot", action="store_true", help="start in BOT mode (default: YOU)")
     ap.add_argument("--seed", type=int, default=None, help="deterministic piece sequence")
-    ap.add_argument("--difficulty", choices=list(DIFFICULTIES), default="MEDIUM",
-                    help="starting difficulty when flags launch straight into game")
+    ap.add_argument("--difficulty", choices=list(DIFFICULTIES), default=None,
+                    help="starting difficulty (launches straight into game)")
     ap.add_argument("--selftest", action="store_true", help="run tests + bot benchmark and exit")
     ap.add_argument("--player", default="", help="player name recorded in highscores")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
     if args.selftest:
         return selftest()
-    player = save_current_player(args.player)["current"] if args.player.strip() else ""
+    player = resolve_initial_player(args.player)
     run(args.seed, args.bot, args.difficulty, player)
     return 0
 
